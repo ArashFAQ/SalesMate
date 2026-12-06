@@ -132,6 +132,20 @@ function stmRound(st) {
   const debts = st.debts.map(d => Object.assign({}, d, { rem: roundK(d.rem) })), extra = st.extra ? roundK(st.extra) : 0, credit = st.credit ? roundK(st.credit) : 0;
   return { debts, extra, credit, balance: debts.reduce((x, d) => x + d.rem, 0) + extra - credit };
 }
+/* راس کل (تاریخ): سررسید هر حواله = تاریخ حواله + مهلت (روز)؛ راس = میانگین وزنیِ این تاریخ‌ها با وزن مانده.
+   فقط حواله‌های دارای روز و تاریخ خوانا. برمی‌گرداند { date: [y,m,d], used, tot } یا null */
+function stmRas(debts) {
+  let num = 0, den = 0, used = 0;
+  (debts || []).forEach(d => {
+    const dy = Math.floor(+d.days || 0), rem = +d.rem || 0, jd = parseJ(d.date || '');
+    if (dy <= 0 || rem <= 0 || !jd) return;
+    const g = j2g(jd[0], jd[1], jd[2]), day = Math.round(Date.UTC(g[0], g[1] - 1, g[2]) / 86400000) + dy;
+    num += rem * day; den += rem; used++;
+  });
+  if (den <= 0) return null;
+  const avg = new Date(Math.floor(num / den + 0.5) * 86400000);
+  return { date: g2j(avg.getUTCFullYear(), avg.getUTCMonth() + 1, avg.getUTCDate()), used, tot: (debts || []).length };
+}
 function stmCanvas(name, st) {
   const W = 800, S = 3, font = 'Vazirmatn, Tahoma, sans-serif', BLUE = '#1565C0', RED = '#DC2626', cred = st.balance < 0;
   const sums = []; if (!cred) { if (st.debts.length) sums.push(['جمع حواله‌های تسویه‌نشده', fmt(st.debts.reduce((a, d) => a + d.rem, 0)), '#0F172A']); if (st.extra) sums.push(['تعدیل / بدهی پیشین', fmt(st.extra), '#0F172A']); if (st.credit) sums.push(['طلبکاری (کسر از جمع)', '−' + fmt(st.credit), '#059669']); }
@@ -140,7 +154,8 @@ function stmCanvas(name, st) {
   const subs = cred ? [] : st.debts.map(d => (d.items || []).map(it => { const L = wrapLines(mc, it.name, SW[0] - 8); return { it, L, h: Math.max(22, L.length * LH + 8) }; }));
   const subH = subs.reduce((a, l) => a + (l.length ? HH + l.reduce((x, r) => x + r.h, 0) + 10 : 0), 0);
   const n = cred ? 0 : st.debts.length, RH = 40, wordsTxt = numberToWords(Math.abs(st.balance)) + ' ریال';
-  const H = 70 + 12 + 78 + 12 + (cred ? 0 : 34 + n * RH + subH + 14) + sums.length * 30 + (sums.length ? 14 : 0) + 120 + 16;
+  const ras = cred ? null : stmRas(st.debts), RX = ras ? 30 : 0;
+  const H = 70 + 12 + 78 + 12 + (cred ? 0 : 34 + n * RH + subH + 14) + sums.length * 30 + (sums.length ? 14 : 0) + 120 + RX + 16;
   const cv = document.createElement('canvas'); cv.width = W * S; cv.height = H * S; const c = cv.getContext('2d'); c.scale(S, S); c.direction = 'rtl'; c.textBaseline = 'middle';
   const rr = (x, y, w, h, r, f, st2) => { c.beginPath(); c.roundRect ? c.roundRect(x, y, w, h, r) : c.rect(x, y, w, h); if (f) { c.fillStyle = f; c.fill(); } if (st2) { c.strokeStyle = st2; c.lineWidth = 1.5; c.stroke(); } };
   const tx = (t, x, y, al, f, col) => { c.textAlign = al; c.font = f; c.fillStyle = col; c.fillText(t, x, y); };
@@ -152,8 +167,8 @@ function stmCanvas(name, st) {
   y += 78 + 12;
   if (!cred) {
     const fr = [0.06, 0.14, 0.16, 0.22, 0.21, 0.21], cx = []; let acc = W; fr.forEach(f => { const w = f * W; cx.push(acc - w / 2); acc -= w; });
-    rr(0, y, W, 34, 0, BLUE); ['ردیف', 'شماره حواله', 'تاریخ', 'مبلغ حواله (ریال)', 'پرداخت‌شده (ریال)', 'مانده (ریال)'].forEach((h, j) => tx(h, cx[j], y + 17, 'center', '700 11px ' + font, '#fff')); y += 34;
-    st.debts.forEach((d, i) => { c.fillStyle = i % 2 ? '#fff' : '#f0f9ff'; c.fillRect(0, y, W, RH); [fa(i + 1), fa(d.no), fa(d.date), fmt(d.total), fmt(d.paid)].forEach((v, j) => tx(v, cx[j], y + RH / 2, 'center', '500 13px ' + font, '#0F172A')); tx(fmt(d.rem), cx[5], y + RH / 2, 'center', '800 14px ' + font, RED); c.fillStyle = '#e0f2fe'; c.fillRect(0, y + RH - 1, W, 1); y += RH;
+    rr(0, y, W, 34, 0, BLUE); ['ردیف', 'شماره حواله', 'تاریخ', 'مبلغ حواله (ریال)', 'مهلت (روز)', 'مانده (ریال)'].forEach((h, j) => tx(h, cx[j], y + 17, 'center', '700 11px ' + font, '#fff')); y += 34;
+    st.debts.forEach((d, i) => { c.fillStyle = i % 2 ? '#fff' : '#f0f9ff'; c.fillRect(0, y, W, RH); [fa(i + 1), fa(d.no), fa(d.date), fmt(d.total), d.days ? fa(d.days) : '—'].forEach((v, j) => tx(v, cx[j], y + RH / 2, 'center', '500 13px ' + font, '#0F172A')); tx(fmt(d.rem), cx[5], y + RH / 2, 'center', '800 14px ' + font, RED); c.fillStyle = '#e0f2fe'; c.fillRect(0, y + RH - 1, W, 1); y += RH;
       const L = subs[i]; if (L.length) {
         const h = HH + L.reduce((x, r) => x + r.h, 0) + 10; c.fillStyle = '#f8fafc'; c.fillRect(0, y, W, h);
         const sx = []; let ax = W - 18; SW.forEach(w => { sx.push(ax - w / 2); ax -= w; });
@@ -169,19 +184,35 @@ function stmCanvas(name, st) {
   }
   sums.forEach((r, i) => { c.fillStyle = i % 2 ? '#fff' : '#f0f9ff'; c.fillRect(0, y, W, 30); tx(r[0], W - 14, y + 15, 'right', '500 12px ' + font, '#64748b'); tx(r[1], 14, y + 15, 'left', '800 15px ' + font, r[2]); y += 30; });
   if (sums.length) y += 14;
-  rr(0, y, W, 104, 14, cred ? '#ECFDF5' : '#FEF2F2', cred ? '#A7F3D0' : '#FECACA');
+  rr(0, y, W, 104 + RX, 14, cred ? '#ECFDF5' : '#FEF2F2', cred ? '#A7F3D0' : '#FECACA');
   tx(cred ? 'مبلغ طلب شما' : 'جمع کل بدهکاری', W - 18, y + 22, 'right', '500 13px ' + font, '#64748b');
   tx(fmt(Math.abs(st.balance)) + ' ریال', 18, y + 56, 'left', '900 28px ' + font, cred ? '#059669' : RED); tx(wordsTxt, W - 18, y + 84, 'right', '500 14px ' + font, '#475569');
+  if (ras) tx('راس کل: ' + jfmt(ras.date[0], ras.date[1], ras.date[2]) + (ras.used < ras.tot ? ' (از ' + fa(ras.used) + ' حواله از ' + fa(ras.tot) + ')' : ''), W - 18, y + 114, 'right', '800 15px ' + font, '#0F172A');
   return cv;
 }
 function showStatement(name) {
   const st0 = stmCompute(name);
   if (!st0.balance && !st0.debts.length) { toast('این مشتری تسویه است', false); return; }
   const st = stmRound(st0);               // مانده‌ها به نزدیک‌ترین هزار (پیش‌نمایش، تصویر و PDF)
-  openSheet((st.balance < 0 ? 'طلبکاری — ' : 'بدهکاری — ') + name, '<div class="card"><div id="stmPrev" style="text-align:center;min-height:120px"></div><div class="grid2" style="margin-top:10px"><button class="btn block" id="stmImg">🖼 ارسال تصویر</button><button class="btn block" id="stmPdf">📄 ارسال PDF</button></div></div>', body => {
-    const prev = body.querySelector('#stmPrev'), build = async () => { try { await document.fonts.ready; } catch (e) { } return stmCanvas(name, st); };
-    build().then(cv => { cv.style.cssText = 'width:100%;height:auto;border:1px solid var(--line);border-radius:10px'; prev.appendChild(cv); });
-    const txt = (st.balance < 0 ? 'طلبکاری ' : 'بدهکاری ') + name + ': ' + fmt(Math.abs(st.balance)) + ' ریال';
+  const cred = st.balance < 0;
+  /* مهلت پرداخت هر حواله (روز): فقط روی همین گوشی (localStorage) */
+  const pdAll = () => lsGet('sm_paydays', {}), pdMine = () => pdAll()[name] || {};
+  const pdSet = (no, v) => { const m = pdAll(); m[name] = m[name] || {}; if (v > 0) m[name][no] = v; else delete m[name][no]; lsSet('sm_paydays', m); };
+  const applyDays = () => { const m = pdMine(); st.debts.forEach(d => { d.days = +m[d.no] || 0; }); };
+  applyDays();
+  const inpCss = 'width:78px;text-align:center;padding:6px 8px;flex:none';
+  const panel = (cred || !st.debts.length) ? '' : '<div class="card"><b>مهلت پرداخت هر حواله (روز)</b><div class="muted" style="font-size:12px;margin:2px 0 8px">راس کل (تاریخ) خودکار حساب و در صورت‌حساب نوشته می‌شود.</div>' +
+    '<div class="pill-row"><span>همه‌ی حواله‌ها</span><span style="display:flex;gap:6px"><input id="pdAll" type="number" inputmode="numeric" min="0" max="999" placeholder="—" style="' + inpCss + '"><button class="btn sm" id="pdAllGo">اعمال</button></span></div>' +
+    st.debts.map(d => '<div class="pill-row"><span style="font-size:13px">حواله ' + fa(d.no) + ' · ' + fa(d.date) + ' · مانده ' + fmt(d.rem) + '</span><input class="pd" data-no="' + esc(d.no) + '" type="number" inputmode="numeric" min="0" max="999" placeholder="—" value="' + (d.days || '') + '" style="' + inpCss + '"></div>').join('') + '</div>';
+  openSheet((cred ? 'طلبکاری — ' : 'بدهکاری — ') + name, panel + '<div class="card"><div id="stmPrev" style="text-align:center;min-height:120px"></div><div class="grid2" style="margin-top:10px"><button class="btn block" id="stmImg">🖼 ارسال تصویر</button><button class="btn block" id="stmPdf">📄 ارسال PDF</button></div></div>', body => {
+    const prev = body.querySelector('#stmPrev'), build = async () => { try { await document.fonts.ready; } catch (e) { } applyDays(); return stmCanvas(name, st); };
+    const render = () => build().then(cv => { cv.style.cssText = 'width:100%;height:auto;border:1px solid var(--line);border-radius:10px'; prev.innerHTML = ''; prev.appendChild(cv); });
+    render();
+    let tm = null; const later = () => { clearTimeout(tm); tm = setTimeout(render, 250); };
+    body.querySelectorAll('input.pd').forEach(inp => { inp.oninput = () => { pdSet(inp.dataset.no, Math.max(0, Math.min(999, Math.floor(+en(inp.value) || 0)))); later(); }; });
+    const goAll = body.querySelector('#pdAllGo');
+    if (goAll) goAll.onclick = () => { const v = Math.max(0, Math.min(999, Math.floor(+en(body.querySelector('#pdAll').value) || 0))); body.querySelectorAll('input.pd').forEach(inp => { inp.value = v || ''; pdSet(inp.dataset.no, v); }); later(); };
+    const txt = (cred ? 'طلبکاری ' : 'بدهکاری ') + name + ': ' + fmt(Math.abs(st.balance)) + ' ریال';
     body.querySelector('#stmImg').onclick = async () => shareCanvas(await build(), 'bedehi_' + name, 'png', txt);
     body.querySelector('#stmPdf').onclick = async () => shareCanvas(await build(), 'bedehi_' + name, 'pdf', txt);
   });
