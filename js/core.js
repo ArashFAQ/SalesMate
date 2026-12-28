@@ -1,7 +1,7 @@
 /* SalesMate موبایل ۲.۰ — فقط‌خواندنی. هسته: ابزارها، تاریخ شمسی، کش، ورود، API */
 'use strict';
 function loginEmail(v) { v = String(v || '').trim(); return v && v.indexOf('@') < 0 ? v.toLowerCase() + '@sales.local' : v; }
-const APP_VERSION = '2.4.42';
+const APP_VERSION = '2.4.43';
 const SUPABASE_URL = 'https://sowftowkhvuvaijttpiv.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_5BrCyhkBlDQqbdjkGnEK1w_zpsHiAs8';
 
@@ -226,7 +226,7 @@ async function sbDelete(path) {            // فقط برای حذف استعل�
 }
 const OWNER_EMAIL = 'arash.e.maleki@gmail.com';
 function isOwner() { return String(Auth.email() || '').trim().toLowerCase() === OWNER_EMAIL; }
-const OWNER_PAGES = ['store', 'balance', 'calc', 'parquet', 'free', 'salesrep'];
+const OWNER_PAGES = ['store', 'balance', 'calc', 'parquet', 'free', 'salesrep', 'ranking'];
 /* PDF ساده از تصویر بوم (JPEG داخل PDF) — بدون کتابخانه */
 async function pdfFromCanvas(cv) {
   const jb = await new Promise(r => cv.toBlob(r, 'image/jpeg', 0.97)), jpg = new Uint8Array(await jb.arrayBuffer());
