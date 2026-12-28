@@ -2,8 +2,8 @@
 
 Pages.ranking = (() => {
   const parquet = ['جناغی', 'والنته', 'Isofam Luxury', 'Egmont', 'Vivan', 'New Way', 'بقیه'];
-  const mdf = ['خام', 'معمولی', 'هایگلاس'];
-  const state = { wood: true, group: '', from: '', to: '', money: false };
+  const mdf = ['خام', 'رنگی', 'هایگلاس'];
+  const state = { wood: true, group: '', finish: '', query: '', from: '', to: '', money: false };
   const clean = v => en(String(v ?? '')).replace(/ي/g, 'ی').replace(/ك/g, 'ک').trim();
 
   // Match the Windows product groups and merge the two halves of Chevron models.
@@ -42,8 +42,8 @@ Pages.ranking = (() => {
       const d = normDate(date), label = name + ' ' + code;
       if (!code || !value || (from && d < from) || (to && (!d || d > to))) return;
       if (isSampleName(label) || /استا?ند|(?:^|[^a-z])stand(?![a-z])/i.test(label)) return;
-      const map = groups.get(group), key = code.toUpperCase();
-      const entry = map.get(key) || { code, name, qty: 0, value: 0 };
+      const map = groups.get(group), key = JSON.stringify([item.finish, code.toUpperCase()]);
+      const entry = map.get(key) || { group, finish: item.finish, code, name, qty: 0, value: 0 };
       entry.qty += qty;
       entry.value += value;
       map.set(key, entry);
@@ -55,25 +55,9 @@ Pages.ranking = (() => {
         add(d, model(clean(c), clean(p.names[i])), num(q), amount(a));
       }
     } else {
-      // sales_report only has daily sums. Use itemized documents, never add those sums.
-      function documentRows(date, tab, rows) {
-        for (const r of rows || []) {
-          const name = clean(r.name || r.type), size = clean(r.size);
-          const desc = (name + ' ' + clean(r.type)).replace(/[\s‌_-]/g, '');
-          const glossy = /هایگلاس|highgloss/i.test(desc);
-          if (/پارکت/.test(desc) || (!['raw', 'mdf'].includes(tab) && !glossy && !isMdfName(desc))) continue;
-          const group = tab === 'raw' || desc.includes('خام') ? 'خام' : glossy ? 'هایگلاس' : 'معمولی';
-          const code = clean(r.code) || [name, size].filter(Boolean).join(' · ');
-          const qty = num(r.qty2);
-          add(date, { group, code, name: r.code ? name : '' }, qty,
-            clean(r.cost) ? amount(r.cost) : Math.round(qty * amount(r.price)));
-        }
+      for (const [d, group, finish, c, name, a, q] of data.sales_report.mdf_codes) {
+        if (groups.has(group)) add(d, { group, finish, code: clean(c), name: clean(name) }, num(q), amount(a));
       }
-      for (const inv of data.invoices || []) {
-        const d = itemsOf({ ...inv, inquiry_data: typeof inv.inquiry_data === 'object' && inv.inquiry_data ? { ...inv.inquiry_data } : inv.inquiry_data });
-        if (d) documentRows(inv.date, d.tab, d.rows);
-      }
-      for (const s of data.store || []) documentRows(s.date, s.tab, storeItems(s));
     }
     return groups;
   }
@@ -98,8 +82,8 @@ Pages.ranking = (() => {
       '</div><div class="muted" style="margin:8px 0">تاریخ‌ها را برای نمایش همهٔ دوره‌ها خالی بگذارید.</div>' +
       '<div class="seg" id="sortRank">' + button('بر اساس ' + unit, !state.money) + button('بر اساس مبلغ', state.money) +
       '</div><div class="muted">' + (state.wood ? 'منبع آمار پارکت ویندوز · جناغی A و B با هم محاسبه می‌شوند.' :
-        'فقط ریز حواله‌های این حساب و فروشگاه روی گوشی محاسبه می‌شود. برای کالای بدون کد، نوع و سایز نمایش داده می‌شود.') +
-      '</div></div><div id="results"></div>';
+        'فروش کل شرکت از تحلیل ویندوز · کالای بدون کد با نام کالا نمایش داده می‌شود.') +
+      '</div><input class="search" id="rankQuery" placeholder="جست‌وجوی کد یا نام" value="' + esc(state.query) + '"></div><div id="results"></div>';
     const out = root.querySelector('#results');
     function draw() {
       const from = parseDate(state.from), to = parseDate(state.to);
@@ -108,30 +92,48 @@ Pages.ranking = (() => {
         return;
       }
       if (state.wood && !Store.data.parquet_sales) { out.innerHTML = snapMissing('parquet_sales'); return; }
+      if (!state.wood && !Array.isArray(Store.data.sales_report?.mdf_codes)) {
+        out.innerHTML = '<div class="card empty">در ویندوز نسخهٔ ۲.۰.۲۹ یا بالاتر «ارسال به ابر» را بزنید و این صفحه را به‌روز کنید.</div>';
+        return;
+      }
       const groups = collect(from, to);
       const options = ['', ...groups.keys()];
       let html = '<div class="chips" style="flex-wrap:wrap">' + options.map(g =>
         '<button class="chip' + (state.group === g ? ' on' : '') + '">' + (g || 'همه') + '</button>').join('') + '</div>';
-      if (!state.wood && ['invoices','store'].some(k => !Store.data[k] || Store.err[k]))
-        html += '<div class="card err-t">اطلاعات حواله‌ها یا فروشگاه کامل نیست. داده‌ها را به‌روز کنید.</div>';
-      let any = false;
-      for (const [g, map] of groups) {
-        if ((state.group && state.group !== g) || !map.size) continue;
-        any = true;
-        const list = [...map.values()].sort((a,b) => (state.money ? b.value - a.value : b.qty - a.qty) ||
-          b.value - a.value || b.qty - a.qty || a.code.localeCompare(b.code, 'fa', { numeric: true }));
-        html += '<section class="card"><h2>' + g + ' · ' + fa(list.length) + ' کد</h2><div class="muted">' +
-          fm(list.reduce((s,x) => s + x.qty, 0), 3) + ' ' + unit + ' · ' + fmt(list.reduce((s,x) => s + x.value, 0)) +
-          ' ریال</div><div style="overflow:auto"><table class="tbl"><tr><th>رتبه</th><th>کد / کالا</th><th>' + unit + '</th><th>مبلغ (ریال)</th></tr>' +
-          list.map((x,i) => '<tr><td>' + fa(i+1) + '</td><td class="r"><bdi>' + esc(fa(x.code)) +
-            '</bdi><div class="muted">' + esc(x.name) + '</div></td><td class="n">' + fm(x.qty,3) +
-            '</td><td class="n">' + fmt(x.value) + '</td></tr>').join('') + '</table></div></section>';
+      const source = state.wood ? 'parquet_sales' : 'sales_report';
+      if (Store.err[source]) html += '<div class="card err-t">به‌روزرسانی ناموفق بود. آخرین اطلاعات ذخیره‌شده نمایش داده می‌شود.</div>';
+      const finishes = ['', ...new Set((Store.data.sales_report?.mdf_codes || []).map(r => r[2]).filter(Boolean).sort())];
+      if (state.group === 'رنگی') {
+        if (!finishes.includes(state.finish)) state.finish = '';
+        html += '<div class="chips" style="flex-wrap:wrap">' + finishes.map((f,i) =>
+          '<button data-f="' + i + '" class="chip' + (state.finish === f ? ' on' : '') + '">' + esc(f || 'همه رنگ‌ها') + '</button>').join('') + '</div>';
       }
-      out.innerHTML = html + (any ? '' : '<div class="card empty">ریز فروش قابل نمایش در این بازه پیدا نشد.</div>');
-      out.querySelectorAll('button').forEach((b,i) => b.onclick = () => { state.group = options[i]; draw(); });
+      const list = [...groups.values()].flatMap(map => [...map.values()])
+        .filter(x => (!state.group || state.group === x.group) && (!state.finish || state.finish === x.finish))
+        .sort((a,b) => (state.money ? b.value - a.value : b.qty - a.qty) ||
+          b.value - a.value || b.qty - a.qty || a.code.localeCompare(b.code, 'fa', { numeric: true }));
+      const qty = list.reduce((s,x) => s + x.qty, 0), value = list.reduce((s,x) => s + x.value, 0);
+      const total = state.money ? value : qty;
+      const query = clean(state.query).toLowerCase();
+      const rows = list.map((x,i) => {
+        if (!(x.code + ' ' + x.name).toLowerCase().includes(query)) return '';
+        const share = total ? (state.money ? x.value : x.qty) * 100 / total : 0;
+        return '<tr><td>' + fa(i+1) + '</td><td class="r"><bdi>' + esc(fa(x.code)) +
+          '</bdi><div class="muted">' + esc(x.finish || x.group) + '</div><div class="muted">' + esc(x.name) +
+          '</div></td><td class="n">' + fm(x.qty,3) + '</td><td class="n">' + fmt(x.value) +
+          '</td><td>' + fm(share,1) + '٪</td></tr>';
+      }).join('');
+      out.innerHTML = html + (rows ? '<section class="card"><h2>' + esc(state.finish || state.group || 'همه') +
+        ' · ' + fa(list.length) + ' کد</h2><div class="muted">' + fm(qty,3) + ' ' + unit + ' · ' + fmt(value) +
+        ' ریال</div><div style="overflow:auto"><table class="tbl"><tr><th>رتبه</th><th>کد / کالا</th><th>' + unit +
+        '</th><th>مبلغ (ریال)</th><th>سهم</th></tr>' + rows + '</table></div></section>' :
+        '<div class="card empty">کدی با این فیلترها پیدا نشد.</div>');
+      out.querySelectorAll('button:not([data-f])').forEach((b,i) => b.onclick = () => { state.group = options[i]; state.finish = ''; draw(); });
+      out.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { state.finish = finishes[b.dataset.f]; draw(); });
     }
-    root.querySelectorAll('input').forEach((el,i) => el.oninput = () => { state[i ? 'to' : 'from'] = el.value; draw(); });
-    root.querySelectorAll('#families button').forEach((el,i) => el.onclick = () => { state.wood = !i; state.group = ''; render(root); });
+    root.querySelector('#rankQuery').oninput = e => { state.query = e.target.value; draw(); };
+    root.querySelectorAll('label input').forEach((el,i) => el.oninput = () => { state[i ? 'to' : 'from'] = el.value; draw(); });
+    root.querySelectorAll('#families button').forEach((el,i) => el.onclick = () => { state.wood = !i; state.group = state.finish = state.query = ''; render(root); });
     root.querySelectorAll('#sortRank button').forEach((el,i) => el.onclick = () => { state.money = !!i; render(root); });
     draw();
   }
