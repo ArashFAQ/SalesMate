@@ -93,3 +93,13 @@ body.kb .app{padding-bottom:40vh}
 .jc-wk i{font-style:normal;font-size:12px;color:var(--muted,#64748B);padding:4px 0}
 .jd{border:0;background:transparent;color:var(--text);height:38px;border-radius:10px;font:inherit;cursor:pointer}
 .jd:active{background:var(--line)}.jd.td{outline:1.5px solid #1565C0}.jd.on{background:#1565C0;color:#fff;font-weight:700}
+
+.rankScroll{overflow:auto;max-height:calc(100dvh - var(--top) - var(--nav) - 36px)}
+.rankTable th{position:sticky;top:0;white-space:nowrap;padding:0 3px}
+.rankTable th button{border:0;background:transparent;color:inherit;font:inherit;min-height:42px;padding:0 3px;cursor:pointer}
+.rankTable tbody tr:nth-child(odd) td{background:#fff}
+.rankTable tbody tr:nth-child(even) td{background:#e5e7eb}
+.rankTable tbody td{color:#172033;padding:4px 3px;line-height:1.35}
+.rankTable td .muted,.rankTable td small{color:#475569;font-size:11px}
+.rankTable td.n{white-space:nowrap}
+.rankTable td.r{min-width:84px;overflow-wrap:anywhere}

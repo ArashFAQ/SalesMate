@@ -102,7 +102,7 @@ Pages.ranking = (() => {
         '<button class="chip' + (state.group === g ? ' on' : '') + '">' + (g || 'همه') + '</button>').join('') + '</div>';
       const source = state.wood ? 'parquet_sales' : 'sales_report';
       if (Store.err[source]) html += '<div class="card err-t">به‌روزرسانی ناموفق بود. آخرین اطلاعات ذخیره‌شده نمایش داده می‌شود.</div>';
-      const finishes = ['', ...new Set((Store.data.sales_report?.mdf_codes || []).map(r => r[2]).filter(Boolean).sort())];
+      const finishes = ['', 'PT', 'Beton', 'TY'];
       if (state.group === 'رنگی') {
         if (!finishes.includes(state.finish)) state.finish = '';
         html += '<div class="chips" style="flex-wrap:wrap">' + finishes.map((f,i) =>
@@ -119,16 +119,25 @@ Pages.ranking = (() => {
         if (!(x.code + ' ' + x.name).toLowerCase().includes(query)) return '';
         const share = total ? (state.money ? x.value : x.qty) * 100 / total : 0;
         return '<tr><td>' + fa(i+1) + '</td><td class="r"><bdi>' + esc(fa(x.code)) +
-          '</bdi><div class="muted">' + esc(x.finish || x.group) + '</div><div class="muted">' + esc(x.name) +
+          '</bdi> · <small>' + esc(x.finish || x.group) + '</small><div class="muted">' + esc(x.name) +
           '</div></td><td class="n">' + fm(x.qty,3) + '</td><td class="n">' + fmt(x.value) +
           '</td><td>' + fm(share,1) + '٪</td></tr>';
       }).join('');
       out.innerHTML = html + (rows ? '<section class="card"><h2>' + esc(state.finish || state.group || 'همه') +
         ' · ' + fa(list.length) + ' کد</h2><div class="muted">' + fm(qty,3) + ' ' + unit + ' · ' + fmt(value) +
-        ' ریال</div><div style="overflow:auto"><table class="tbl"><tr><th>رتبه</th><th>کد / کالا</th><th>' + unit +
-        '</th><th>مبلغ (ریال)</th><th>سهم</th></tr>' + rows + '</table></div></section>' :
+        ' ریال</div><div class="rankScroll"><table class="tbl rankTable"><thead><tr><th>رتبه</th><th>کد / کالا</th>' +
+        [unit,'ریال'].map((label,i) => '<th aria-sort="' + (state.money === !!i ? 'descending' : 'none') +
+          '"><button data-sort="' + i + '">' + label + (state.money === !!i ? ' ↓' : '') + '</button></th>').join('') +
+        '<th>سهم</th></tr></thead><tbody>' + rows + '</tbody></table></div></section>' :
         '<div class="card empty">کدی با این فیلترها پیدا نشد.</div>');
-      out.querySelectorAll('button:not([data-f])').forEach((b,i) => b.onclick = () => { state.group = options[i]; state.finish = ''; draw(); });
+      out.querySelectorAll('[data-sort]').forEach((b,i) => b.onclick = () => {
+        state.money = !!i;
+        root.querySelectorAll('#sortRank button').forEach((el,j) => el.classList.toggle('on',i===j));
+        const left = out.querySelector('.rankScroll').scrollLeft;
+        draw();
+        out.querySelector('.rankScroll').scrollLeft = left;
+      });
+      out.querySelectorAll('.chip:not([data-f])').forEach((b,i) => b.onclick = () => { state.group = options[i]; state.finish = ''; draw(); });
       out.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { state.finish = finishes[b.dataset.f]; draw(); });
     }
     root.querySelector('#rankQuery').oninput = e => { state.query = e.target.value; draw(); };
